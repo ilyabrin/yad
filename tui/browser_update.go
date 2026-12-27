@@ -23,6 +23,17 @@ func (m BrowserModel) reloadCmd() tea.Cmd {
 	return tea.Batch(m.loadDir(m.path, m.offset), m.spinner.Tick)
 }
 
+// openDir navigates to directory p. The filter belongs to the listing it was
+// typed over, so it is cleared here rather than carried into the new one.
+func (m BrowserModel) openDir(p string) (BrowserModel, tea.Cmd) {
+	m.path = p
+	m.offset = 0
+	m.filter = ""
+	m.filterInput.SetValue("")
+	m.loading = true
+	return m, m.reloadCmd()
+}
+
 // loadDir returns a Cmd that fetches directory contents.
 func (m BrowserModel) loadDir(p string, offset int) tea.Cmd {
 	return func() tea.Msg {
@@ -76,17 +87,10 @@ func (m BrowserModel) Update(msg tea.Msg) (BrowserModel, tea.Cmd) {
 			// Saved path no longer exists — silently fall back to root
 			// rather than showing an error on startup.
 			if m.path != "/" && m.path != "disk:/" && m.offset == 0 {
-				m.path = "/"
-				return m, m.reloadCmd()
+				return m.openDir("/")
 			}
 			m.err = msg.err
 			return m, nil
-		}
-		// Clear filter when navigating to a new directory.
-		if msg.path != m.path {
-			m.filter = ""
-			m.filterInput.SetValue("")
-			m.mode = modeNormal
 		}
 		m.path = msg.path
 		m.entries = msg.entries
@@ -583,18 +587,12 @@ func (m BrowserModel) handleKey(msg tea.KeyMsg) (BrowserModel, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.Enter):
 		if e, ok := m.currentEntry(); ok && e.isDir() {
-			m.path = e.resource.Path
-			m.offset = 0
-			m.loading = true
-			return m, m.reloadCmd()
+			return m.openDir(e.resource.Path)
 		}
 
 	case key.Matches(msg, m.keys.Back):
 		if parent := parentPath(m.path); parent != m.path {
-			m.path = parent
-			m.offset = 0
-			m.loading = true
-			return m, m.reloadCmd()
+			return m.openDir(parent)
 		}
 
 	case key.Matches(msg, m.keys.Sort):

@@ -110,3 +110,53 @@ func TestClampCursor_AfterFilterNarrows(t *testing.T) {
 		t.Errorf("cursor = %d, want 0 after the filter narrowed the list", m.cursor)
 	}
 }
+
+// Regression: the filter used to survive navigation, so a folder found with /
+// opened showing only the entries that happened to match its own name.
+func TestFilter_ClearedOnNavigation(t *testing.T) {
+	const dir = "disk:/Documents"
+	tests := []struct {
+		name string
+		path string // directory the filter was typed in
+		msg  tea.Msg
+		want string // directory expected afterwards
+	}{
+		{"open folder", "/", tea.KeyMsg{Type: tea.KeyEnter}, dir},
+		{"go up", dir, tea.KeyMsg{Type: tea.KeyLeft}, "disk:/"},
+		{"fall back to root", dir, loadedMsg{path: dir, err: errTest("not found")}, "/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewBrowserModel(nil, "", tt.path)
+			m.loading = false
+			m.entries = []entry{{resource: &disk.Resource{Path: dir, Name: "Documents", Type: "dir"}}}
+			m.filter = "docu"
+			m.filterInput.SetValue("docu")
+
+			m, _ = m.Update(tt.msg)
+			if m.path != tt.want {
+				t.Fatalf("path = %q, want %q", m.path, tt.want)
+			}
+			m, _ = m.Update(loadedMsg{path: m.path, entries: namedEntries("a.txt", "b.txt"), total: 2})
+
+			if m.filter != "" || m.filterInput.Value() != "" {
+				t.Errorf("filter = %q, input = %q, want both empty", m.filter, m.filterInput.Value())
+			}
+			if n := m.visibleCount(); n != 2 {
+				t.Errorf("%d entries visible, want 2", n)
+			}
+		})
+	}
+}
+
+// Reloading the same directory, as after a delete or a rename, keeps the filter.
+func TestFilter_KeptOnReload(t *testing.T) {
+	m := newBrowserWithEntries(namedEntries("alpha.txt", "beta.txt"))
+	m.filter = "beta"
+
+	m, _ = m.Update(renameDoneMsg{})
+	m, _ = m.Update(loadedMsg{path: m.path, entries: namedEntries("alpha.txt", "beta2.txt"), total: 2})
+	if m.filter != "beta" {
+		t.Errorf("filter = %q, want it kept", m.filter)
+	}
+}
